@@ -1,0 +1,60 @@
+{
+  "model_file": "dynamic_train_eta_model.pkl",
+  "sklearn_version": "1.9.0",
+  "target": "target_delay_minutes",
+  "target_semantics": "Total delay at the future target station; not added delay.",
+  "feature_names": [
+    "train_number",
+    "station_code",
+    "station_sequence",
+    "current_delay_minutes",
+    "current_speed_kmph",
+    "current_distance_from_origin_km",
+    "current_distance_remaining_km",
+    "station_status",
+    "running_status",
+    "is_halt",
+    "day_of_week",
+    "hour",
+    "minute",
+    "month",
+    "time_period",
+    "is_weekend",
+    "prediction_horizon_minutes",
+    "future_station_code",
+    "future_station_sequence",
+    "route_progress",
+    "station_gap",
+    "delay_horizon_interaction",
+    "speed_horizon_distance"
+  ],
+  "training_rows": 2612,
+  "target_range": [0.0, 160.0],
+  "prediction_max_delay_minutes": 180.0,
+  "training_distribution": {
+    "numeric_ranges": {
+      "train_number": [12919, 12928],
+      "station_sequence": [1, 275],
+      "current_delay_minutes": [0.0, 119.0],
+      "current_speed_kmph": [4.6, 174.0],
+      "current_distance_from_origin_km": [0, 1857],
+      "current_distance_remaining_km": [1, 1859],
+      "day_of_week": [4, 4],
+      "hour": [13, 13],
+      "minute": [54, 59],
+      "month": [8, 8],
+      "prediction_horizon_minutes": [3.9252166666666666, 46.0422],
+      "future_station_sequence": [2, 276],
+      "route_progress": [0.0909090909090909, 0.9963768115942028],
+      "station_gap": [1, 26],
+      "delay_horizon_interaction": [0.0, 4989.134500000001],
+      "speed_horizon_distance": [0.31560206666666666, 121.73484666666666]
+    },
+    "categorical_values": {
+      "station_status": ["at-station", "departed", "upcoming"],
+      "running_status": ["at-station", "departed", "upcoming"],
+      "time_period": ["afternoon"],
+      "is_weekend": [false]
+    }
+  }
+}

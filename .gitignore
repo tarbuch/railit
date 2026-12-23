@@ -1,0 +1,23 @@
+# Environment variables / API keys
+.env
+.env.*
+!.env.example
+
+# Node.js
+node_modules/
+data/dist/
+
+# Raw API responses
+data/raw/
+
+# Generated reports
+data/reports/
+
+# Temporary/local files
+*.log
+.DS_Store
+__pycache__/
+*.pyc
+frontend/dist/
+frontend/.env
+backend/.env
