@@ -2,10 +2,24 @@ import { useState, useEffect, useCallback } from 'react';
 import { fetchCompleteTrainData, predictETA, checkBackendHealth } from '../services/api.js';
 import { getTodayDateString } from '../utils/formatters.js';
 
-export function useTrainData(initialTrainNumber = '12919') {
+const RECENT_TRAINS_KEY = 'railit_recent_trains';
+const MAX_RECENT_TRAINS = 6;
+
+function readRecentTrains() {
+  try {
+    const raw = localStorage.getItem(RECENT_TRAINS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function useTrainData(initialTrainNumber = '') {
   const [trainNumber, setTrainNumber] = useState(initialTrainNumber);
   const [journeyDate, setJourneyDate] = useState(getTodayDateString());
   const [targetStationCode, setTargetStationCode] = useState(null);
+  const [recentSearches, setRecentSearches] = useState(readRecentTrains);
   
   const [trainData, setTrainData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -51,6 +65,21 @@ export function useTrainData(initialTrainNumber = '12919') {
     try {
       const data = await fetchCompleteTrainData(trainNum, date, targetCode);
       setTrainData(data);
+      setRecentSearches(prev => {
+        const entry = {
+          trainNumber: data.train_number,
+          trainName: data.train_name || `Train ${data.train_number}`,
+          originCode: data.origin_code || '',
+          destinationCode: data.destination_code || ''
+        };
+        const next = [entry, ...prev.filter(item => item.trainNumber !== entry.trainNumber)].slice(0, MAX_RECENT_TRAINS);
+        try {
+          localStorage.setItem(RECENT_TRAINS_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore storage quota errors
+        }
+        return next;
+      });
       if (data.isLive) {
         setBackendStatus(prev => ({ ...prev, isOnline: true, isConnected: true, isDemoMode: false, checked: true }));
       }
@@ -121,6 +150,22 @@ export function useTrainData(initialTrainNumber = '12919') {
       .catch(err => console.warn('Telemetry refresh failed:', err.message));
   }, [trainData, loadTrain]);
 
+  const clearRecentSearches = useCallback(() => {
+    setRecentSearches([]);
+    try {
+      localStorage.removeItem(RECENT_TRAINS_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const resetToHome = useCallback(() => {
+    setTrainData(null);
+    setTrainNumber('');
+    setTargetStationCode(null);
+    setError(null);
+  }, []);
+
   return {
     trainNumber,
     setTrainNumber,
@@ -134,6 +179,9 @@ export function useTrainData(initialTrainNumber = '12919') {
     error,
     lastRefreshed,
     backendStatus,
+    recentSearches,
+    clearRecentSearches,
+    resetToHome,
     loadTrain,
     handleLiveTelemetry
   };

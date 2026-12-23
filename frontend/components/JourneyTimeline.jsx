@@ -1,6 +1,6 @@
 import React from 'react';
 import { Clock, CheckCircle2, Radio, MapPin } from 'lucide-react';
-import { formatTime, formatDelay } from '../utils/formatters.js';
+import { formatTime, formatDelay, formatDistance } from '../utils/formatters.js';
 
 export function JourneyTimeline({ stations = [], currentStationCode }) {
   if (!stations || stations.length === 0) return null;
@@ -68,7 +68,7 @@ export function JourneyTimeline({ stations = [], currentStationCode }) {
                     ? 'Current train location / section observation.'
                     : isPassed
                     ? `Passed station on schedule.`
-                    : `Upcoming milestone (${stn.distance ? `${stn.distance} km from origin` : 'En route'}).`}
+                    : `Upcoming milestone (${stn.distance ? `${formatDistance(stn.distance, 2)} from origin` : 'En route'}).`}
                 </p>
               </div>
             </div>

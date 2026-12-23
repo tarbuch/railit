@@ -152,7 +152,8 @@ export function generateDelayExplanation({
   effectiveSpeed = DEFAULT_CRUISING_SPEED_KMPH,
   isHalt = false,
   isSignalHold = false,
-  intermediateJunctionCount = 0
+  intermediateJunctionCount = 0,
+  weatherImpact = null
 }) {
   const delay = Math.max(0, Number(currentDelay) || 0);
   const speed = Number(effectiveSpeed) || 0;
@@ -163,6 +164,17 @@ export function generateDelayExplanation({
       explanation: 'Unscheduled outer signal hold awaiting platform clearance.',
       severity: 'high',
       summary: `Train stopped on section (0 km/h) awaiting signal clearance. Penalty +8 min added.`
+    };
+  }
+
+  if (weatherImpact && (weatherImpact.severity === 'high' || weatherImpact.severity === 'medium') && !(delay >= 20 && speed < 35)) {
+    return {
+      root_cause: `Weather Advisory (${weatherImpact.condition})`,
+      explanation: weatherImpact.summary || `Adverse weather (${weatherImpact.condition}) along corridor affecting running speed.`,
+      severity: weatherImpact.severity,
+      summary: weatherImpact.maxSpeedKmph
+        ? `Live Open-Meteo telemetry indicates ${weatherImpact.condition}; speed capped at ${weatherImpact.maxSpeedKmph} km/h (+${weatherImpact.delayPenaltyMinutes || 0} min weather buffer).`
+        : `Live Open-Meteo telemetry indicates ${weatherImpact.condition} along route.`
     };
   }
 
@@ -266,7 +278,8 @@ export async function calculateDynamicETA({
   trainNumber = null,
   stationStatus = null,
   runningStatus = null,
-  enableMl = false
+  enableMl = false,
+  weatherImpact = null
 }) {
   const baseTime = parseDateTime(referenceTime) || new Date();
   const currentDelay = Number(currentDelayMinutes) || 0;
@@ -376,7 +389,7 @@ export async function calculateDynamicETA({
     distanceMethod = snapped.method;
   }
 
-  // 4. Effective Speed Smoothing & Signal Hold Detection
+  // 4. Effective Speed Smoothing, Weather Cap & Signal Hold Detection
   const rawSpeed = Number(currentSpeedKmph);
   let effectiveSpeed = DEFAULT_CRUISING_SPEED_KMPH;
   let isSignalHold = false;
@@ -393,6 +406,14 @@ export async function calculateDynamicETA({
       effectiveSpeed = DEFAULT_CRUISING_SPEED_KMPH;
     }
   }
+
+  const weatherMaxSpeed = Number(weatherImpact?.maxSpeedKmph);
+  let weatherSpeedCapped = false;
+  if (Number.isFinite(weatherMaxSpeed) && weatherMaxSpeed > 0 && effectiveSpeed > weatherMaxSpeed) {
+    effectiveSpeed = Math.max(MIN_CRUISING_SPEED_KMPH, weatherMaxSpeed);
+    weatherSpeedCapped = true;
+  }
+  const weatherPenaltyMinutes = Math.max(0, Number(weatherImpact?.delayPenaltyMinutes || 0));
 
   // 5. Cruising Travel Time (hours to minutes)
   const pureCruisingTimeMinutes = (distanceRemainingKm / effectiveSpeed) * 60;
@@ -421,7 +442,8 @@ export async function calculateDynamicETA({
     totalIntermediateDwellMinutes +
     totalKinematicLossMinutes +
     targetApproachDecelMinutes +
-    signalHoldPenaltyMinutes;
+    signalHoldPenaltyMinutes +
+    weatherPenaltyMinutes;
   const totalTravelTimeMinutes = Math.round(totalTravelTimeRawMinutes);
 
   let effectiveMlInferenceResult = mlInferenceResult;
@@ -459,6 +481,13 @@ export async function calculateDynamicETA({
 
   // 7. Cascading Delay & Buffer Slack Recovery (with ML Integration)
   let delayModel = calculateDelayPropagation(currentDelay, distanceRemainingKm, intermediateJunctionCount);
+  if (weatherPenaltyMinutes > 0) {
+    delayModel = {
+      ...delayModel,
+      predictedDelayMinutes: Math.max(0, delayModel.predictedDelayMinutes + weatherPenaltyMinutes),
+      cascadingPenaltyMinutes: Number((delayModel.cascadingPenaltyMinutes + weatherPenaltyMinutes).toFixed(1))
+    };
+  }
   let confidence = 'high (kinematic physics model)';
   let mlUsed = false;
   let predictionSource = 'kinematic_physics';
@@ -484,6 +513,8 @@ export async function calculateDynamicETA({
     confidence = 'medium (ML out of domain; kinematic physics fallback)';
   } else if (isSignalHold) {
     confidence = 'medium (active signal wait detected)';
+  } else if (weatherSpeedCapped || weatherImpact?.severity === 'high') {
+    confidence = `medium (weather caution: ${weatherImpact?.condition || 'adverse weather'})`;
   } else if (!Number.isFinite(rawSpeed) || rawSpeed <= 0) {
     confidence = 'medium (kinematic physics fallback)';
   } else if (distanceRemainingKm > 500) {
@@ -496,7 +527,8 @@ export async function calculateDynamicETA({
     effectiveSpeed,
     isHalt,
     isSignalHold,
-    intermediateJunctionCount
+    intermediateJunctionCount,
+    weatherImpact
   });
 
   const estimatedArrivalUtc = new Date(baseTime.getTime() + totalTravelTimeMinutes * 60000);
@@ -545,9 +577,11 @@ export async function calculateDynamicETA({
       intermediate_dwell_minutes: Number(totalIntermediateDwellMinutes.toFixed(1)),
       kinematic_loss_minutes: Number((totalKinematicLossMinutes + targetApproachDecelMinutes).toFixed(1)),
       signal_hold_penalty_minutes: signalHoldPenaltyMinutes,
+      weather_penalty_minutes: weatherPenaltyMinutes,
       distance_calculation_method: distanceMethod
     },
     
+    weather: weatherImpact || null,
     confidence,
     time_features: istFeatures
   };

@@ -2,9 +2,11 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { MapContainer, TileLayer, Polyline, CircleMarker, Marker, Popup, Tooltip, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { getStationCoords, DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM } from '../utils/stationCoords.js';
 import { formatTime, formatDelay, formatDistance, formatSpeed } from '../utils/formatters.js';
 import { MapPin, Radio, CalendarClock } from 'lucide-react';
+
+const DEFAULT_MAP_CENTER = [22.5937, 78.9629];
+const DEFAULT_MAP_ZOOM = 5;
 
 // Fix Leaflet default marker asset resolution for bundlers
 delete L.Icon.Default.prototype._getIconUrl;
@@ -14,10 +16,10 @@ L.Icon.Default.mergeOptions({
   shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png'
 });
 
-// Custom Red Glowing Train Marker
+// Custom Rail-Cobalt Glowing Train Marker
 const createLiveTrainIcon = (delayMinutes = 0, isYetToStart = false) => {
   const isDelayed = Number(delayMinutes) > 15;
-  const pinColor = isYetToStart ? '#38bdf8' : (isDelayed ? '#ef4444' : '#e26a4d');
+  const pinColor = isYetToStart ? '#38bdf8' : (isDelayed ? '#ef4444' : '#0f62fe');
 
   return L.divIcon({
     className: 'custom-train-marker',
@@ -132,17 +134,8 @@ export function LiveRouteMap({
     return rawList
       .map((stn, index) => {
         const code = stn.station_code || stn.stationCode || '';
-        let lat = parseFloat(stn.latitude);
-        let lon = parseFloat(stn.longitude);
-
-        if (!isValidCoord(lat, lon)) {
-          const fallback = getStationCoords(code);
-          if (fallback) {
-            lat = fallback[0];
-            lon = fallback[1];
-          }
-        }
-
+        const lat = parseFloat(stn.latitude);
+        const lon = parseFloat(stn.longitude);
         const valid = isValidCoord(lat, lon);
 
         return {
@@ -238,8 +231,18 @@ export function LiveRouteMap({
   }, [mappedStations, currentStationCode, trainData, isYetToStart]);
 
   const currentStation = isYetToStart ? (mappedStations[0] || {}) : (mappedStations[currentStationIndex] || mappedStations[0] || {});
-  const originStation = mappedStations[0] || {};
-  const terminusStation = mappedStations[mappedStations.length - 1] || {};
+  const originStation = useMemo(() => {
+    if (Array.isArray(stations) && stations.length > 0) {
+      return mappedStations.find(s => s.index === 0) || stations[0];
+    }
+    return mappedStations[0] || {};
+  }, [stations, mappedStations]);
+  const terminusStation = useMemo(() => {
+    if (Array.isArray(stations) && stations.length > 0) {
+      return mappedStations.find(s => s.index === stations.length - 1) || stations[stations.length - 1];
+    }
+    return mappedStations[mappedStations.length - 1] || {};
+  }, [stations, mappedStations]);
 
   // 3. Compute active train marker coordinates strictly from currently tracked station / live telemetry
   const currentLat = useMemo(() => {
@@ -293,8 +296,10 @@ export function LiveRouteMap({
     <div className="panel map-panel">
       <div className="panel-heading map-panel-header">
         <div>
-          <span className="panel-eyebrow">Geospatial Telemetry</span>
-          <h3 className="panel-title">Interactive Live Route Map</h3>
+          <span className="panel-eyebrow">LIVE ROUTE MAP</span>
+          <h3 className="panel-title">
+            {originStation.station_name || trainData?.origin_code || 'Origin'} ({originStation.station_code || trainData?.origin_code || '--'}) – {terminusStation.station_name || trainData?.destination_code || 'Terminus'} ({terminusStation.station_code || trainData?.destination_code || '--'}) Corridor
+          </h3>
         </div>
 
         <div className="map-header-badges">
@@ -378,9 +383,9 @@ export function LiveRouteMap({
             <Polyline
               positions={polylineCoordinates}
               pathOptions={{
-                color: '#0284c7',
+                color: '#0f62fe',
                 weight: 4,
-                opacity: 0.85,
+                opacity: 0.9,
                 lineCap: 'round',
                 lineJoin: 'round'
               }}
@@ -434,8 +439,8 @@ export function LiveRouteMap({
           {/* Dynamically Render All Station Milestones with Strict Scalable Visual Hierarchy */}
           {mappedStations.map((stn, i) => {
             const stnCode = String(stn.station_code).trim().toUpperCase();
-            const isOrigin = i === 0;
-            const isTerminus = i === mappedStations.length - 1 || stnCode === effectiveTargetCode;
+            const isOrigin = stn.index === 0;
+            const isTerminus = stn.index === stations.length - 1 || stnCode === effectiveTargetCode;
             const isCurrent = isYetToStart ? false : (i === currentStationIndex);
             const isPassed = !isYetToStart && (i < currentStationIndex && !isOrigin);
             const isUpcoming = isYetToStart ? (i > 0 && !isTerminus) : (i > currentStationIndex && !isTerminus);

@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useTrainData } from './hooks/useTrainData.js';
 import { useWebSocket } from './hooks/useWebSocket.js';
 import { Topbar } from './components/Topbar.jsx';
 import { TrainSearch } from './components/TrainSearch.jsx';
+import { LandingGuide } from './components/LandingGuide.jsx';
 import { TrainOverviewMetrics } from './components/TrainOverviewMetrics.jsx';
 import { EtaPredictionCard } from './components/EtaPredictionCard.jsx';
 import { TrainStatusCard } from './components/TrainStatusCard.jsx';
@@ -12,7 +13,7 @@ import { StationTable } from './components/StationTable.jsx';
 import { LiveRouteMap } from './components/LiveRouteMap.jsx';
 import { JourneyTimeline } from './components/JourneyTimeline.jsx';
 import { DashboardSkeleton } from './components/SkeletonLoader.jsx';
-import { LayoutDashboard, Table, Map, Milestone, AlertCircle } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 
 export function App() {
   const {
@@ -28,9 +29,12 @@ export function App() {
     error,
     lastRefreshed,
     backendStatus,
+    recentSearches,
+    clearRecentSearches,
+    resetToHome,
     loadTrain,
     handleLiveTelemetry
-  } = useTrainData('12919');
+  } = useTrainData('');
 
   const [activeTab, setActiveTab] = useState('overview');
 
@@ -40,11 +44,6 @@ export function App() {
     trainData?.journey_date,
     handleLiveTelemetry
   );
-
-  // Initial load
-  useEffect(() => {
-    loadTrain('12919', journeyDate);
-  }, []);
 
   const handleSearch = (searchedTrainNo, searchedDate) => {
     loadTrain(searchedTrainNo, searchedDate);
@@ -71,6 +70,11 @@ export function App() {
         lastRefreshed={lastRefreshed}
         onRefresh={handleRefresh}
         loading={loading}
+        activeTab={activeTab}
+        onTabChange={handleTabChange}
+        hasTrainData={Boolean(trainData)}
+        stationsCount={trainData?.stations?.length || 0}
+        onHome={resetToHome}
       />
 
       <main className="app-shell">
@@ -78,13 +82,13 @@ export function App() {
         {!trainData && (
           <section className="hero-banner">
             <span className="hero-eyebrow">
-              <span className="spark-mark">✦</span> Indian Railways Telemetry Platform
+              <span className="spark-mark">✦</span> RAILIT · INDIAN RAILWAYS TELEMETRY
             </span>
             <h1 className="hero-headline">
               Know when your train <em>really</em> arrives.
             </h1>
             <p className="hero-subhead">
-              Dynamic train ETA and delay forecasting computed from real-time speed, live track observations, and route telemetry.
+              Dynamic train ETA and delay forecasting computed from real-time speed, live weather, track geometry, and machine learning.
             </p>
           </section>
         )}
@@ -97,6 +101,9 @@ export function App() {
           setJourneyDate={setJourneyDate}
           onSearch={handleSearch}
           loading={loading}
+          recentTrains={recentSearches}
+          onClearRecent={clearRecentSearches}
+          activeTrainInfo={trainData}
         />
 
         {/* Error message banner */}
@@ -110,46 +117,14 @@ export function App() {
         {/* Loading state */}
         {loading && <DashboardSkeleton />}
 
+        {/* Opening Landing Page with Project Details & Help */}
+        {!loading && !trainData && (
+          <LandingGuide onQuickTry={(no) => handleSearch(no, journeyDate)} />
+        )}
+
         {/* Main Dashboard view */}
         {!loading && trainData && (
           <div className="dashboard-content" id="tab-content-container">
-            {/* View navigation tabs (Sticky Nav Bar) */}
-            <nav className="dashboard-tabs" aria-label="Dashboard navigation tabs">
-              <button
-                type="button"
-                className={`tab-btn ${activeTab === 'overview' ? 'active' : ''}`}
-                onClick={() => handleTabChange('overview')}
-              >
-                <LayoutDashboard size={16} />
-                <span>Overview</span>
-              </button>
-              <button
-                type="button"
-                className={`tab-btn ${activeTab === 'stations' ? 'active' : ''}`}
-                onClick={() => handleTabChange('stations')}
-              >
-                <Table size={16} />
-                <span>Station ETAs</span>
-                <span className="tab-badge">{trainData.stations?.length || 0}</span>
-              </button>
-              <button
-                type="button"
-                className={`tab-btn ${activeTab === 'map' ? 'active' : ''}`}
-                onClick={() => handleTabChange('map')}
-              >
-                <Map size={16} />
-                <span>Live Route Map</span>
-              </button>
-              <button
-                type="button"
-                className={`tab-btn ${activeTab === 'timeline' ? 'active' : ''}`}
-                onClick={() => handleTabChange('timeline')}
-              >
-                <Milestone size={16} />
-                <span>Journey Timeline</span>
-              </button>
-            </nav>
-
             {/* TAB: OVERVIEW */}
             {activeTab === 'overview' && (
               <>
@@ -230,8 +205,8 @@ export function App() {
 
       <footer className="app-footer">
         <div className="footer-inner">
-          <span className="footer-brand">RAILWISE · Dynamic Train ETA</span>
-          <span>Predictions dynamically calculated from live speed, station distance & delay progression</span>
+          <span className="footer-brand">RAILIT · Live Train Intelligence</span>
+          <span>Predictions dynamically calculated from live speed, weather, station distance &amp; ML delay models</span>
           <span>Telemetry refreshed every 5 minutes</span>
         </div>
       </footer>

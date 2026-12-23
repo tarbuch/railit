@@ -55,6 +55,9 @@ const envSchema = z.object({
   // External APIs
   RAILRADAR_API_KEY: z.string().optional(),
   WEATHER_API_KEY: z.string().optional(),
+  WEATHER_ENABLED: z.string().transform(v => v !== 'false').default('true'),
+  WEATHER_TIMEOUT_MS: z.coerce.number().int().positive().default(3000),
+  WEATHER_CACHE_TTL_MS: z.coerce.number().int().positive().default(900000),
 
   // Machine Learning service
   ML_ENABLED: z.string().transform(v => v !== 'false').default('true'),

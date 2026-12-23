@@ -270,3 +270,78 @@ export function resolveCoordinates(stationCode, lat = null, lon = null) {
 
   return { latitude: null, longitude: null };
 }
+
+function hasValidCoordPair(station) {
+  const lat = parseFloat(station?.latitude);
+  const lon = parseFloat(station?.longitude);
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    Math.abs(lat) <= 90 &&
+    Math.abs(lon) <= 180 &&
+    (lat !== 0 || lon !== 0)
+  );
+}
+
+function getRouteDistKm(station) {
+  const candidate = station?.distance_from_source_km ?? station?.distance_from_origin_km ?? station?.distance;
+  const num = Number(candidate);
+  return Number.isFinite(num) ? num : null;
+}
+
+/**
+ * Linearly interpolates coordinates for unmapped intermediate stations
+ * using the nearest mapped stations before and after them along the route.
+ * Leaves leading/trailing unmapped endpoints untouched so coordinates are never extrapolated.
+ * @param {Array<object>} stations
+ * @returns {Array<object>}
+ */
+export function interpolateMissingRouteCoordinates(stations) {
+  if (!Array.isArray(stations) || stations.length < 3) {
+    return Array.isArray(stations) ? stations : [];
+  }
+
+  const result = stations.map(s => ({ ...s }));
+
+  for (let i = 0; i < result.length; i++) {
+    if (hasValidCoordPair(result[i])) continue;
+
+    let prevIdx = -1;
+    for (let p = i - 1; p >= 0; p--) {
+      if (hasValidCoordPair(result[p])) {
+        prevIdx = p;
+        break;
+      }
+    }
+
+    let nextIdx = -1;
+    for (let n = i + 1; n < result.length; n++) {
+      if (hasValidCoordPair(result[n])) {
+        nextIdx = n;
+        break;
+      }
+    }
+
+    if (prevIdx === -1 || nextIdx === -1) continue;
+
+    const dPrev = getRouteDistKm(result[prevIdx]);
+    const dNext = getRouteDistKm(result[nextIdx]);
+    const dCurr = getRouteDistKm(result[i]);
+
+    let ratio = (i - prevIdx) / (nextIdx - prevIdx);
+    if (dPrev !== null && dNext !== null && dCurr !== null && dNext > dPrev && dCurr >= dPrev && dCurr <= dNext) {
+      ratio = (dCurr - dPrev) / (dNext - dPrev);
+    }
+
+    const prevLat = Number(result[prevIdx].latitude);
+    const prevLon = Number(result[prevIdx].longitude);
+    const nextLat = Number(result[nextIdx].latitude);
+    const nextLon = Number(result[nextIdx].longitude);
+
+    result[i].latitude = Number((prevLat + ratio * (nextLat - prevLat)).toFixed(6));
+    result[i].longitude = Number((prevLon + ratio * (nextLon - prevLon)).toFixed(6));
+    result[i].coords_interpolated = true;
+  }
+
+  return result;
+}

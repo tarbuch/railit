@@ -249,4 +249,42 @@ describe('Physics-Based ETA Calculation Engine (etaEngine)', () => {
 
     assert.equal(result.is_reachable, false);
   });
+
+  it('applies Open-Meteo weather speed cap, delay penalty, and advisory when adverse weather is present', async () => {
+    const route = [
+      { sequence: 1, station_code: 'GWL', distance_from_source_km: 651 },
+      { sequence: 2, station_code: 'NDLS', distance_from_source_km: 965 }
+    ];
+
+    const clearResult = await calculateDynamicETA({
+      currentStation: route[0],
+      targetStation: route[1],
+      routeStations: route,
+      currentSpeedKmph: 100,
+      currentDelayMinutes: 5
+    });
+
+    const fogResult = await calculateDynamicETA({
+      currentStation: route[0],
+      targetStation: route[1],
+      routeStations: route,
+      currentSpeedKmph: 100,
+      currentDelayMinutes: 5,
+      weatherImpact: {
+        provider: 'open-meteo',
+        severity: 'high',
+        condition: 'Dense Fog',
+        summary: 'Dense fog (150 m visibility) requires fog caution speed cap (55 km/h).',
+        maxSpeedKmph: 55,
+        delayPenaltyMinutes: 15
+      }
+    });
+
+    assert.equal(fogResult.effective_speed_kmph, 55);
+    assert.equal(fogResult.breakdown.weather_penalty_minutes, 15);
+    assert.ok(fogResult.travel_time_minutes > clearResult.travel_time_minutes);
+    assert.ok(fogResult.predicted_delay_minutes >= clearResult.predicted_delay_minutes + 15);
+    assert.ok(fogResult.delay_explanation.root_cause.includes('Weather Advisory'));
+    assert.equal(fogResult.weather.condition, 'Dense Fog');
+  });
 });

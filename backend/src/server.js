@@ -92,7 +92,7 @@ app.get(['/api/health', '/health'], async (req, res) => {
 
   res.json({
     status: 'ok',
-    service: 'Railwise Express API Gateway',
+    service: 'Railit Express API Gateway',
     database: dbStatus,
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
@@ -162,7 +162,7 @@ app.use((err, req, res, next) => {
 // Server Initialization
 async function start() {
   try {
-    logger.info('Initializing Dynamic Train ETA Backend...');
+    logger.info('Initializing Railit Backend...');
 
     const dbConnected = await testConnection();
     if (!dbConnected) {

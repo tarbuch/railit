@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Search, Calendar, ArrowRight, Zap, Train, MapPin } from 'lucide-react';
-import { POPULAR_TRAINS } from '../services/fallbackData.js';
+import { Search, Calendar, ArrowRight, History, Train, MapPin, X } from 'lucide-react';
 import { searchTrains } from '../services/api.js';
 
 export function TrainSearch({
@@ -9,18 +8,37 @@ export function TrainSearch({
   journeyDate,
   setJourneyDate,
   onSearch,
-  loading
+  loading,
+  recentTrains = [],
+  onClearRecent,
+  activeTrainInfo = null
 }) {
   const [inputVal, setInputVal] = useState(trainNumber);
   const [suggestions, setSuggestions] = useState([]);
   const [showDropdown, setShowDropdown] = useState(false);
   const [searchLoading, setSearchLoading] = useState(false);
+  const [resolvedTrain, setResolvedTrain] = useState(null);
   const dropdownRef = useRef(null);
 
   // Sync internal state when external trainNumber prop changes
   useEffect(() => {
     setInputVal(trainNumber);
+    if (!trainNumber) {
+      setResolvedTrain(null);
+    }
   }, [trainNumber]);
+
+  // Keep resolvedTrain synced with loaded train data when matching
+  useEffect(() => {
+    if (activeTrainInfo?.train_number && activeTrainInfo.train_number === inputVal.trim()) {
+      setResolvedTrain({
+        train_number: activeTrainInfo.train_number,
+        train_name: activeTrainInfo.train_name,
+        source_station: activeTrainInfo.origin_code,
+        destination_station: activeTrainInfo.destination_code
+      });
+    }
+  }, [activeTrainInfo, inputVal]);
 
   // Live autocomplete debounced search
   useEffect(() => {
@@ -28,6 +46,7 @@ export function TrainSearch({
     if (trimmed.length < 2) {
       setSuggestions([]);
       setShowDropdown(false);
+      setResolvedTrain(null);
       return;
     }
 
@@ -35,14 +54,21 @@ export function TrainSearch({
       setSearchLoading(true);
       try {
         const results = await searchTrains(trimmed);
-        setSuggestions(results || []);
-        setShowDropdown((results && results.length > 0));
+        const list = results || [];
+        setSuggestions(list);
+        setShowDropdown(list.length > 0);
+        const exact = list.find(t => String(t.train_number).trim() === trimmed);
+        if (exact) {
+          setResolvedTrain(exact);
+        } else if (trimmed.length < 5) {
+          setResolvedTrain(null);
+        }
       } catch (err) {
         console.warn('Search suggestions error:', err);
       } finally {
         setSearchLoading(false);
       }
-    }, 250);
+    }, 220);
 
     return () => clearTimeout(timer);
   }, [inputVal]);
@@ -58,8 +84,12 @@ export function TrainSearch({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleSelectTrain = (tNo) => {
+  const handleSelectTrain = (trainOrNumber) => {
+    const tNo = typeof trainOrNumber === 'object' ? trainOrNumber.train_number : trainOrNumber;
     const clean = String(tNo).trim();
+    if (typeof trainOrNumber === 'object') {
+      setResolvedTrain(trainOrNumber);
+    }
     setInputVal(clean);
     setTrainNumber(clean);
     setShowDropdown(false);
@@ -89,12 +119,28 @@ export function TrainSearch({
             <input
               id="train-no-input"
               type="text"
-              placeholder="e.g. 12919 or Malwa Express"
+              placeholder="e.g. 19015 or Saurashtra Express"
               value={inputVal}
-              onChange={(e) => setInputVal(e.target.value)}
+              onChange={(e) => {
+                setInputVal(e.target.value);
+                if (!e.target.value.trim()) setResolvedTrain(null);
+              }}
               onFocus={() => suggestions.length > 0 && setShowDropdown(true)}
               autoComplete="off"
             />
+            {resolvedTrain?.train_name && (
+              <span
+                className="search-resolved-pill"
+                title={`${resolvedTrain.train_number} ${resolvedTrain.train_name}${resolvedTrain.source_station ? ` (${resolvedTrain.source_station} → ${resolvedTrain.destination_station})` : ''}`}
+              >
+                <span className="resolved-name">{resolvedTrain.train_name}</span>
+                {resolvedTrain.source_station && resolvedTrain.source_station !== '--' && (
+                  <span className="resolved-route">
+                    {resolvedTrain.source_station} → {resolvedTrain.destination_station}
+                  </span>
+                )}
+              </span>
+            )}
             {searchLoading && <span className="search-spinner-inline" />}
           </div>
 
@@ -107,7 +153,7 @@ export function TrainSearch({
                   className="search-dropdown-item"
                   role="option"
                   aria-selected={inputVal === train.train_number}
-                  onClick={() => handleSelectTrain(train.train_number)}
+                  onClick={() => handleSelectTrain(train)}
                 >
                   <div className="dropdown-item-left">
                     <Train size={16} className="dropdown-train-icon" />
@@ -158,28 +204,44 @@ export function TrainSearch({
         </button>
       </form>
 
-      {/* Quick selection chips */}
+      {/* Recent train searches */}
       <div className="quick-trains-bar">
         <span className="quick-label">
-          <Zap size={13} className="quick-icon" /> Popular:
+          <History size={13} className="quick-icon" /> Recent:
         </span>
-        <div className="quick-chips">
-          {POPULAR_TRAINS.map((item) => {
-            const isSelected = inputVal === item.trainNumber;
-            return (
+        {recentTrains.length > 0 ? (
+          <>
+            <div className="quick-chips">
+              {recentTrains.map((item) => {
+                const isSelected = inputVal === item.trainNumber;
+                return (
+                  <button
+                    key={item.trainNumber}
+                    type="button"
+                    className={`quick-chip ${isSelected ? 'active' : ''}`}
+                    onClick={() => handleSelectTrain(item.trainNumber)}
+                    disabled={loading}
+                  >
+                    <span className="chip-no">{item.trainNumber}</span>
+                    <span className="chip-name">{item.trainName}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {onClearRecent && (
               <button
-                key={item.trainNumber}
                 type="button"
-                className={`quick-chip ${isSelected ? 'active' : ''}`}
-                onClick={() => handleSelectTrain(item.trainNumber)}
-                disabled={loading}
+                className="clear-recent-btn"
+                onClick={onClearRecent}
+                title="Clear recent searches"
               >
-                <span className="chip-no">{item.trainNumber}</span>
-                <span className="chip-name">{item.trainName}</span>
+                <X size={12} /> Clear
               </button>
-            );
-          })}
-        </div>
+            )}
+          </>
+        ) : (
+          <span className="recent-empty-hint">Search any 5-digit train number or name to see recent searches here.</span>
+        )}
       </div>
     </section>
   );

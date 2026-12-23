@@ -22,7 +22,7 @@ export function TrainStatusCard({ trainData }) {
       const dist = secondStn ? Math.max(0, (secondStn.distance || secondStn.distance_from_source_km || 0) - (origin.distance || origin.distance_from_source_km || 0)) : 0;
       return {
         name: secondStn?.station_name || secondStn?.station_code || 'Next Scheduled Stop',
-        distance: dist
+        distance: Number(dist.toFixed(2))
       };
     }
     const currentCode = (current.station_code || '').toUpperCase().trim();
@@ -33,7 +33,7 @@ export function TrainStatusCard({ trainData }) {
     const distanceToNext = Math.max(0, nextDist - currentDist);
     return {
       name: nextStn?.station_name || nextStn?.station_code || destination.station_name || 'Terminus',
-      distance: distanceToNext
+      distance: Number(distanceToNext.toFixed(2))
     };
   }, [stations, current, isYetToStart, origin, destination]);
 
@@ -81,7 +81,7 @@ export function TrainStatusCard({ trainData }) {
         <div className="op-stat-box">
           <span className="op-stat-label">Next Halt</span>
           <strong className="op-stat-val" title={nextHalt.name}>
-            {nextHalt.name} <span className="op-stat-sub">({nextHalt.distance} km)</span>
+            {nextHalt.name} <span className="op-stat-sub">({formatDistance(nextHalt.distance, 2)})</span>
           </strong>
         </div>
         <div className="op-stat-box">
@@ -102,7 +102,9 @@ export function TrainStatusCard({ trainData }) {
         <div className="endpoint-connector">
           <span className="connector-dot origin-dot" />
           <div className="connector-line">
-            <div className="train-indicator-icon">🚆</div>
+            <div className="train-indicator-icon">
+              <img src="/train-indicator.png" alt="Train" className="train-indicator-img" />
+            </div>
           </div>
           <span className="connector-dot dest-dot" />
         </div>

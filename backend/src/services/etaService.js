@@ -8,9 +8,111 @@ import { fetchWithRetry } from '../utils/apiClient.js';
 import logger from '../utils/logger.js';
 import { etaCache, LRUCache } from '../utils/cache.js';
 import { calculateDynamicETA } from './etaEngine.js';
+import { getRouteWeatherImpact } from './weatherService.js';
+import { resolveCoordinates, interpolateMissingRouteCoordinates } from '../utils/stationMaster.js';
 import * as trainService from './trainService.js';
 
 const RAILRADAR_BASE_URL = 'https://railradar.in/api/v1';
+
+/**
+ * Normalizes a RailRadar live route array and resolves missing station coordinates
+ * using train source/destination coords and the 8,997-station master catalog.
+ * @param {object} liveData
+ * @param {string} trainNumber
+ * @returns {Array<object>}
+ */
+export function normalizeLiveRoute(liveData, trainNumber) {
+  if (!liveData || !Array.isArray(liveData.route)) {
+    return [];
+  }
+
+  const source = liveData.train?.source;
+  const destination = liveData.train?.destination;
+  const sourceCode = source?.code ? String(source.code).trim().toUpperCase() : null;
+  const destCode = destination?.code ? String(destination.code).trim().toUpperCase() : null;
+
+  const mapped = liveData.route.map((s, idx) => {
+    const code = String(s.stationCode || s.station_code || '').trim();
+    const upperCode = code.toUpperCase();
+
+    let rawLat = s.latitude ?? s.lat ?? null;
+    let rawLon = s.longitude ?? s.lng ?? s.lon ?? null;
+
+    if ((rawLat == null || rawLon == null) && upperCode && upperCode === sourceCode) {
+      rawLat = source.lat ?? source.latitude ?? rawLat;
+      rawLon = source.lng ?? source.lon ?? source.longitude ?? rawLon;
+    }
+    if ((rawLat == null || rawLon == null) && upperCode && upperCode === destCode) {
+      rawLat = destination.lat ?? destination.latitude ?? rawLat;
+      rawLon = destination.lng ?? destination.lon ?? destination.longitude ?? rawLon;
+    }
+
+    const coords = resolveCoordinates(code, rawLat, rawLon);
+
+    return {
+      ...s,
+      train_number: trainNumber,
+      sequence: s.sequence || idx + 1,
+      station_sequence: s.sequence || idx + 1,
+      station_code: code,
+      stationCode: code,
+      station_name: s.stationName || s.station_name,
+      stationName: s.stationName || s.station_name,
+      distance: Number(s.distance ?? s.distanceFromOriginKm ?? s.distance_from_source_km ?? 0),
+      distance_from_origin_km: Number(s.distance ?? s.distanceFromOriginKm ?? s.distance_from_source_km ?? 0),
+      distance_from_source_km: Number(s.distance ?? s.distanceFromOriginKm ?? s.distance_from_source_km ?? 0),
+      scheduled_arrival: s.scheduledArrival,
+      scheduled_departure: s.scheduledDeparture,
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+      is_halt: s.isHalt,
+      status: s.status,
+      running_status: s.status || liveData.status || null,
+      speed_to_next_station_kmph: Number(s.speedToNextStationKmph ?? 0)
+    };
+  });
+
+  return interpolateMissingRouteCoordinates(mapped);
+}
+
+/**
+ * Enriches raw RailRadar live payload with resolved coordinates on route and currentLocation.
+ * @param {object|null} liveData
+ * @param {string} trainNumber
+ * @returns {object|null}
+ */
+export function enrichLivePayload(liveData, trainNumber) {
+  if (!liveData) return null;
+
+  const enrichedRoute = normalizeLiveRoute(liveData, trainNumber);
+  const loc = liveData.currentLocation || null;
+  let enrichedLoc = loc;
+
+  if (loc) {
+    const locCode = loc.stationCode || loc.station_code || '';
+    const matchedStation = enrichedRoute.find(
+      s =>
+        (s.station_code && locCode && s.station_code.toUpperCase() === String(locCode).toUpperCase()) ||
+        (loc.sequence !== undefined && Number(s.sequence) === Number(loc.sequence))
+    );
+    const locCoords = resolveCoordinates(
+      locCode,
+      loc.latitude ?? loc.lat ?? matchedStation?.latitude,
+      loc.longitude ?? loc.lng ?? loc.lon ?? matchedStation?.longitude
+    );
+    enrichedLoc = {
+      ...loc,
+      latitude: locCoords.latitude,
+      longitude: locCoords.longitude
+    };
+  }
+
+  return {
+    ...liveData,
+    currentLocation: enrichedLoc,
+    route: enrichedRoute
+  };
+}
 
 /**
  * Fetches live telemetry data from RailRadar API.
@@ -122,24 +224,7 @@ export async function predictETA(trainNumber, journeyDate, targetStationCode, ta
   let stationStatus = null;
 
   if (liveData && Array.isArray(liveData.route) && liveData.route.length > 0) {
-    route = liveData.route.map((s, idx) => ({
-      train_number: cleanTrainNo,
-      sequence: s.sequence || idx + 1,
-      station_sequence: s.sequence || idx + 1,
-      station_code: s.stationCode || s.station_code,
-      station_name: s.stationName || s.station_name,
-      distance: Number(s.distance ?? s.distanceFromOriginKm ?? s.distance_from_source_km ?? 0),
-      distance_from_origin_km: Number(s.distance ?? s.distanceFromOriginKm ?? s.distance_from_source_km ?? 0),
-      distance_from_source_km: Number(s.distance ?? s.distanceFromOriginKm ?? s.distance_from_source_km ?? 0),
-      scheduled_arrival: s.scheduledArrival,
-      scheduled_departure: s.scheduledDeparture,
-      latitude: s.latitude,
-      longitude: s.longitude,
-      is_halt: s.isHalt,
-      status: s.status,
-      running_status: s.status || liveData.status || null,
-      speed_to_next_station_kmph: Number(s.speedToNextStationKmph ?? 0)
-    }));
+    route = normalizeLiveRoute(liveData, cleanTrainNo);
 
     const loc = liveData.currentLocation || {};
     currentDelay = Number(liveData.delayMinutes ?? loc.delayMinutes ?? 0);
@@ -253,7 +338,27 @@ export async function predictETA(trainNumber, journeyDate, targetStationCode, ta
     };
   }
 
-  // 5. Compute Dynamic ETA using Physics-based Kinematic Engine + ML integration
+  // 5. Fetch live & arrival-hour Open-Meteo weather along route (graceful null fallback)
+  const currentCoords = trainGpsLocation || resolveCoordinates(currentStation.station_code, currentStation.latitude, currentStation.longitude);
+  const targetCoords = resolveCoordinates(targetStation.station_code, targetStation.latitude, targetStation.longitude);
+  const approxDistKm = Math.max(
+    0,
+    Number(targetStation.distance_from_source_km ?? targetStation.distance_from_origin_km ?? targetStation.distance ?? 0) -
+    Number(currentStation.distance_from_source_km ?? currentStation.distance_from_origin_km ?? currentStation.distance ?? 0)
+  );
+  const approxSpeed = currentSpeed > 0 ? currentSpeed : 75;
+  const approxArrival = new Date(Date.now() + (approxDistKm / approxSpeed) * 3600000);
+
+  const weatherImpact = await getRouteWeatherImpact({
+    currentLat: currentCoords?.lat ?? currentCoords?.latitude,
+    currentLon: currentCoords?.lon ?? currentCoords?.longitude,
+    targetLat: targetCoords?.latitude,
+    targetLon: targetCoords?.longitude,
+    distanceRemainingKm: approxDistKm,
+    estimatedTargetArrival: approxArrival
+  });
+
+  // 6. Compute Dynamic ETA using Physics-based Kinematic Engine + ML integration + Weather
   const etaResult = await calculateDynamicETA({
     currentStation,
     targetStation,
@@ -265,7 +370,8 @@ export async function predictETA(trainNumber, journeyDate, targetStationCode, ta
     trainNumber: cleanTrainNo,
     stationStatus,
     runningStatus,
-    enableMl: config.ML_ENABLED
+    enableMl: config.ML_ENABLED,
+    weatherImpact
   });
 
   const responsePayload = {
@@ -308,24 +414,7 @@ export async function predictRouteETA(trainNumber, journeyDate) {
   let stationStatus = null;
 
   if (liveData && Array.isArray(liveData.route) && liveData.route.length > 0) {
-    route = liveData.route.map((s, idx) => ({
-      train_number: cleanTrainNo,
-      sequence: s.sequence || idx + 1,
-      station_sequence: s.sequence || idx + 1,
-      station_code: s.stationCode || s.station_code,
-      station_name: s.stationName || s.station_name,
-      distance: Number(s.distance ?? s.distanceFromOriginKm ?? s.distance_from_source_km ?? 0),
-      distance_from_origin_km: Number(s.distance ?? s.distanceFromOriginKm ?? s.distance_from_source_km ?? 0),
-      distance_from_source_km: Number(s.distance ?? s.distanceFromOriginKm ?? s.distance_from_source_km ?? 0),
-      scheduled_arrival: s.scheduledArrival,
-      scheduled_departure: s.scheduledDeparture,
-      latitude: s.latitude,
-      longitude: s.longitude,
-      is_halt: s.isHalt,
-      status: s.status,
-      running_status: s.status || liveData.status || null,
-      speed_to_next_station_kmph: Number(s.speedToNextStationKmph ?? 0)
-    }));
+    route = normalizeLiveRoute(liveData, cleanTrainNo);
 
     const loc = liveData.currentLocation || {};
     currentDelay = Number(liveData.delayMinutes ?? loc.delayMinutes ?? 0);
@@ -388,8 +477,37 @@ export async function predictRouteETA(trainNumber, journeyDate) {
 
   const currentSeq = Number(currentStation.sequence ?? currentStation.station_sequence);
   const downstreamStations = route.filter(s => Number(s.sequence ?? s.station_sequence) > currentSeq);
+  const currentCoords = trainGpsLocation || resolveCoordinates(currentStation.station_code, currentStation.latitude, currentStation.longitude);
+  const terminusStation = downstreamStations[downstreamStations.length - 1] || currentStation;
+  const terminusCoords = resolveCoordinates(terminusStation.station_code, terminusStation.latitude, terminusStation.longitude);
+  const totalRouteRemKm = Math.max(
+    0,
+    Number(terminusStation.distance_from_source_km ?? terminusStation.distance ?? 0) -
+    Number(currentStation.distance_from_source_km ?? currentStation.distance ?? 0)
+  );
+  const routeWeather = await getRouteWeatherImpact({
+    currentLat: currentCoords?.lat ?? currentCoords?.latitude,
+    currentLon: currentCoords?.lon ?? currentCoords?.longitude,
+    targetLat: terminusCoords?.latitude,
+    targetLon: terminusCoords?.longitude,
+    distanceRemainingKm: totalRouteRemKm
+  });
 
   const downstreamPredictions = await Promise.all(downstreamStations.map(targetStation => {
+    const hopDist = Math.max(
+      0,
+      Number(targetStation.distance_from_source_km ?? targetStation.distance ?? 0) -
+      Number(currentStation.distance_from_source_km ?? currentStation.distance ?? 0)
+    );
+    const hopWeather = routeWeather
+      ? {
+          ...routeWeather,
+          delayPenaltyMinutes: totalRouteRemKm > 0
+            ? Math.round((routeWeather.delayPenaltyMinutes || 0) * Math.min(1, hopDist / totalRouteRemKm))
+            : 0
+        }
+      : null;
+
     return calculateDynamicETA({
       currentStation,
       targetStation,
@@ -401,7 +519,8 @@ export async function predictRouteETA(trainNumber, journeyDate) {
       trainNumber: cleanTrainNo,
       stationStatus,
       runningStatus,
-      enableMl: false
+      enableMl: false,
+      weatherImpact: hopWeather
     });
   }));
 
@@ -422,7 +541,8 @@ export async function predictRouteETA(trainNumber, journeyDate) {
 }
 
 export async function getTrainLiveData(trainNumber, targetStationCode = null) {
-  const liveData = await fetchLiveTrainData(trainNumber);
+  const rawLiveData = await fetchLiveTrainData(trainNumber);
+  const liveData = enrichLivePayload(rawLiveData, String(trainNumber).trim());
   if (liveData && targetStationCode && Array.isArray(liveData.route)) {
     const target = liveData.route.find(s => (s.stationCode || s.station_code)?.toUpperCase() === targetStationCode.toUpperCase());
     return {

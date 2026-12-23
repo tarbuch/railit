@@ -21,7 +21,7 @@ import pandas as pd
 
 load_dotenv(ROOT_DIR / ".env")
 
-app = FastAPI(title="Dynamic Train ETA API", version="1.0.0")
+app = FastAPI(title="Railit Dynamic Train ETA API", version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -50,7 +50,7 @@ def health_check():
     db_status = "connected" if supabase else "disconnected"
     return {
         "status": "ok",
-        "service": "Dynamic Train ETA Python ML Engine",
+        "service": "Railit Python ML Engine",
         "database": db_status
     }
 

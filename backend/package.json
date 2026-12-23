@@ -1,13 +1,13 @@
 {
-  "name": "dynamic-train-eta-backend",
+  "name": "railit-backend",
   "version": "1.0.0",
-  "description": "Backend API for Dynamic Train ETA application",
+  "description": "Railit Backend API for Dynamic Train ETA & Live Railway Intelligence",
   "main": "src/server.js",
   "type": "module",
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node --test test/geoUtils.test.js test/timeUtils.test.js test/etaEngine.test.js test/cache.test.js test/api.test.js test/mlContract.test.js",
+    "test": "node --test test/geoUtils.test.js test/timeUtils.test.js test/etaEngine.test.js test/cache.test.js test/api.test.js test/mlContract.test.js test/weatherService.test.js",
     "lint": "eslint src/",
     "db:migrate": "node src/db/migrate.js"
   },

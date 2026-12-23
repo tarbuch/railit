@@ -62,4 +62,4 @@ const server = http.createServer((request, response) => {
   fs.createReadStream(filePath).pipe(response);
 });
 
-server.listen(PORT, () => console.log(`Railwise frontend available at http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`Railit frontend available at http://localhost:${PORT}`));

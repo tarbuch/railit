@@ -5,8 +5,12 @@
  */
 
 import { supabase, supabaseAdmin } from './supabase.js';
-import { resolveCoordinates } from '../utils/stationMaster.js';
+import config from '../config/env.js';
+import { LRUCache } from '../utils/cache.js';
+import { resolveCoordinates, interpolateMissingRouteCoordinates } from '../utils/stationMaster.js';
 import logger from '../utils/logger.js';
+
+const trainSearchCache = new LRUCache({ maxSize: 300, defaultTTL: 600000 });
 
 // Popular catalog fallback for instant matching
 const POPULAR_CATALOG = [
@@ -30,7 +34,7 @@ export function enrichStationsWithCoordinates(stations) {
     return [];
   }
 
-  return stations.map((stn, idx) => {
+  const enriched = stations.map((stn, idx) => {
     const stationCode = stn.station_code || stn.stationCode || '';
     const coords = resolveCoordinates(stationCode, stn.latitude, stn.longitude);
 
@@ -48,6 +52,8 @@ export function enrichStationsWithCoordinates(stations) {
       is_halt: stn.is_halt !== undefined ? Boolean(stn.is_halt) : true
     };
   });
+
+  return interpolateMissingRouteCoordinates(enriched);
 }
 
 // ============================================================
@@ -78,8 +84,53 @@ export async function searchTrains(queryString) {
     return [];
   }
 
-  const query = queryString.trim().toLowerCase();
+  const rawQuery = queryString.trim();
+  const query = rawQuery.toLowerCase();
   const resultsMap = new Map();
+
+  // 1. Live RailRadar national train search (with 10-min LRU cache)
+  if (config.RAILRADAR_API_KEY && config.NODE_ENV !== 'test') {
+    const cacheKey = `train_search:${query}`;
+    let externalMatches = trainSearchCache.get(cacheKey);
+    if (!externalMatches) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2500);
+      try {
+        const res = await fetch(
+          `https://railradar.in/api/v1/trains/search?q=${encodeURIComponent(rawQuery)}`,
+          {
+            headers: { Authorization: `Bearer ${config.RAILRADAR_API_KEY}` },
+            signal: controller.signal
+          }
+        );
+        if (res.ok) {
+          const json = await res.json();
+          if (Array.isArray(json?.data)) {
+            externalMatches = json.data.slice(0, 15).map(t => ({
+              train_number: String(t.number || t.trainNumber || '').trim(),
+              train_name: t.name || t.trainName || '',
+              source_station: t.source || t.sourceCode || '--',
+              source_name: t.sourceName || '',
+              destination_station: t.dest || t.destinationCode || '--',
+              destination_name: t.destName || t.destination || '',
+              train_type: t.type || null
+            })).filter(t => t.train_number);
+            trainSearchCache.set(cacheKey, externalMatches);
+          }
+        }
+      } catch (err) {
+        logger.debug(`RailRadar train search skipped: ${err.message}`);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    if (Array.isArray(externalMatches)) {
+      for (const t of externalMatches) {
+        resultsMap.set(t.train_number, t);
+      }
+    }
+  }
 
   try {
     const { data: dbTrains, error } = await supabase

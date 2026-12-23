@@ -13,7 +13,8 @@ import {
   TrendingDown,
   BellRing,
   ShieldCheck,
-  Zap
+  Zap,
+  CloudRain
 } from 'lucide-react';
 import { formatDelay, formatSpeed, formatDistance } from '../utils/formatters.js';
 import { getZeroSpeedHaltReason } from '../utils/haltReasons.js';
@@ -279,6 +280,24 @@ export function DelayAnalytics({ trainData }) {
             <span className="c-label">Distance from Origin</span>
             <strong className="c-value">{isYetToStart ? '0 km (Scheduled)' : formatDistance(current.distance_from_origin_km || current.distance_from_source_km)}</strong>
           </div>
+
+          {!isYetToStart && prediction?.weather && (
+            <div className="context-metric" style={{ gridColumn: '1 / -1' }}>
+              <span className="c-label">
+                <CloudRain size={12} style={{ verticalAlign: 'middle', marginRight: '4px' }} />
+                Live Weather (Open-Meteo)
+              </span>
+              <strong className="c-value">
+                {prediction.weather.condition}
+                {prediction.weather.current?.temperature_c !== null && prediction.weather.current?.temperature_c !== undefined
+                  ? ` · ${prediction.weather.current.temperature_c}°C`
+                  : ''}
+                {prediction.weather.current?.visibility_m !== null && prediction.weather.current?.visibility_m !== undefined
+                  ? ` · ${prediction.weather.current.visibility_m >= 1000 ? `${(prediction.weather.current.visibility_m / 1000).toFixed(1)} km` : `${prediction.weather.current.visibility_m} m`} visibility`
+                  : ''}
+              </strong>
+            </div>
+          )}
         </div>
 
         <div className="explanation-bubble">

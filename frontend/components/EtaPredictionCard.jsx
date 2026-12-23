@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clock, MapPin, Gauge, Navigation, AlertCircle, PauseCircle, CalendarClock } from 'lucide-react';
+import { Clock, MapPin, Gauge, Navigation, AlertCircle, PauseCircle, CalendarClock, CloudFog } from 'lucide-react';
 import { formatTime, formatDelay, formatDistance, formatSpeed } from '../utils/formatters.js';
 import { getZeroSpeedHaltReason } from '../utils/haltReasons.js';
 
@@ -54,11 +54,14 @@ export function EtaPredictionCard({
 
   return (
     <article className="eta-prediction-card">
-      {/* Clean Top Header: Eyebrow + Destination Target Selector */}
+      {/* Clean Top Header: Eyebrow + Title + Destination Target Selector */}
       <div className="card-header">
-        <span className="clean-eyebrow">
-          {isYetToStart ? 'TIMETABLE SCHEDULE' : 'DYNAMIC TRAIN ETA'}
-        </span>
+        <div>
+          <span className="clean-eyebrow">
+            {isYetToStart ? 'TIMETABLE SCHEDULE' : 'DYNAMIC TRAIN ETA'}
+          </span>
+          <h2 className="eta-card-subtitle">Predicted Arrival Telemetry</h2>
+        </div>
 
         {/* Target station picker */}
         <div className="target-station-picker">
@@ -74,7 +77,7 @@ export function EtaPredictionCard({
           >
             {targetOptions.map((stn) => (
               <option key={`${stn.station_code}-${stn.sequence}`} value={stn.station_code}>
-                {stn.station_name} ({stn.station_code}) - {stn.distance ? `${stn.distance} km` : 'Halt'}
+                {stn.station_name} ({stn.station_code}) - {stn.distance ? formatDistance(stn.distance, 2) : 'Halt'}
               </option>
             ))}
           </select>
@@ -86,7 +89,7 @@ export function EtaPredictionCard({
         {/* Left Column: Big Arrival Time */}
         <div className="arrival-main-col">
           <span className="arrival-headline-label">
-            {isYetToStart ? 'SCHEDULED DEPARTURE' : 'EXPECTED ARRIVAL'}
+            {isYetToStart ? `SCHEDULED AT ${selectedTarget?.station_code || '--'}` : `EXPECTED ARRIVAL AT ${selectedTarget?.station_code || '--'}`}
           </span>
           <div className="arrival-time-wrapper">
             <h2 className="arrival-big-time">{estimatedTime}</h2>
@@ -100,13 +103,13 @@ export function EtaPredictionCard({
         {/* Right Column: Timetable Comparison & Expected Delay Pill */}
         <div className="arrival-comparison-col">
           <div className="compare-mini-box">
-            <span className="mini-box-label">Scheduled Time</span>
+            <span className="mini-box-label">SCHEDULED</span>
             <strong className="mini-box-val scheduled">{scheduledTime}</strong>
           </div>
-          <div className="compare-mini-box">
-            <span className="mini-box-label">Status / Delay</span>
+          <div className={`compare-mini-box variance-box ${delayInfo.statusClass}`}>
+            <span className="mini-box-label">VARIANCE</span>
             <strong className={`mini-box-val delay ${delayInfo.statusClass}`}>
-              {isYetToStart ? 'On Time' : (delayMinutes > 0 ? `+${delayMinutes} min delay` : delayInfo.text)}
+              {isYetToStart ? 'On Time' : (delayMinutes > 0 ? `+${delayMinutes} min` : delayInfo.text)}
             </strong>
           </div>
         </div>
@@ -157,9 +160,26 @@ export function EtaPredictionCard({
         <span>
           {isYetToStart
             ? `Train is scheduled for a future run on ${trainData.journey_date}. Official timetable schedule active.`
-            : 'ETA dynamically computed using live speed, distance remaining, track classification, and cascading delay models.'}
+            : 'ETA dynamically computed using live speed, distance remaining, track classification, Open-Meteo weather, and cascading delay models.'}
         </span>
       </div>
+      {!isYetToStart && prediction?.weather && (
+        <div className="eta-disclaimer-footer" style={{ marginTop: '6px' }}>
+          <CloudFog size={13} className="disclaimer-icon" />
+          <span>
+            Corridor Weather (Open-Meteo): <strong>{prediction.weather.condition}</strong>
+            {prediction.weather.current?.temperature_c !== null && prediction.weather.current?.temperature_c !== undefined
+              ? ` · ${prediction.weather.current.temperature_c}°C`
+              : ''}
+            {prediction.weather.current?.visibility_m !== null && prediction.weather.current?.visibility_m !== undefined
+              ? ` · ${prediction.weather.current.visibility_m >= 1000 ? `${(prediction.weather.current.visibility_m / 1000).toFixed(1)} km` : `${prediction.weather.current.visibility_m} m`} vis`
+              : ''}
+            {prediction.weather.delayPenaltyMinutes > 0
+              ? ` · +${prediction.weather.delayPenaltyMinutes}m weather buffer`
+              : ''}
+          </span>
+        </div>
+      )}
     </article>
   );
 }

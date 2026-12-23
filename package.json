@@ -1,7 +1,7 @@
 {
-  "name": "dynamic-train-eta",
+  "name": "railit",
   "version": "1.0.0",
-  "description": "",
+  "description": "Railit — Dynamic Train ETA & Live Railway Intelligence Platform",
   "main": "index.js",
   "directories": {
     "doc": "docs"

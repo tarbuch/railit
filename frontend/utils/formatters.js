@@ -36,9 +36,13 @@ export function formatDelay(delayMinutes) {
   return { text: `${Math.abs(mins)} min early`, minutes: mins, isDelayed: false, isEarly: true, statusClass: 'early' };
 }
 
-export function formatDistance(km) {
+export function formatDistance(km, decimals = 0) {
   if (km == null || Number.isNaN(Number(km))) return '--';
-  return `${Math.round(Number(km))} km`;
+  const num = Number(km);
+  if (decimals > 0) {
+    return `${num.toFixed(decimals)} km`;
+  }
+  return `${Math.round(num)} km`;
 }
 
 export function formatSpeed(kmph) {

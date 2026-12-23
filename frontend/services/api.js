@@ -4,7 +4,6 @@
  */
 
 import { POPULAR_TRAINS } from './fallbackData.js';
-import { getStationCoords } from '../utils/stationCoords.js';
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
@@ -194,17 +193,25 @@ export async function fetchCompleteTrainData(trainNumber, journeyDate, selectedT
       console.debug(`Route/status supplemental data unavailable for train ${cleanTrainNo}`);
     }
 
+    const sourceMeta = liveData.train?.source || {};
+    const destMeta = liveData.train?.destination || {};
+    const sourceCode = sourceMeta.code ? String(sourceMeta.code).trim().toUpperCase() : null;
+    const destCode = destMeta.code ? String(destMeta.code).trim().toUpperCase() : null;
+
     const stations = liveData.route.map((stn, idx) => {
       const code = stn.stationCode || stn.station_code || '';
-      let lat = parseFloat(stn.latitude);
-      let lon = parseFloat(stn.longitude);
+      const upperCode = String(code).trim().toUpperCase();
+      let lat = parseFloat(stn.latitude ?? stn.lat);
+      let lon = parseFloat(stn.longitude ?? stn.lng ?? stn.lon);
 
-      if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) {
-        const fallbackCoords = getStationCoords(code);
-        if (fallbackCoords) {
-          lat = fallbackCoords[0];
-          lon = fallbackCoords[1];
-        }
+      if ((!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) && upperCode && upperCode === sourceCode) {
+        lat = parseFloat(sourceMeta.lat ?? sourceMeta.latitude);
+        lon = parseFloat(sourceMeta.lng ?? sourceMeta.lon ?? sourceMeta.longitude);
+      }
+
+      if ((!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) && upperCode && upperCode === destCode) {
+        lat = parseFloat(destMeta.lat ?? destMeta.latitude);
+        lon = parseFloat(destMeta.lng ?? destMeta.lon ?? destMeta.longitude);
       }
 
       return {
@@ -254,10 +261,10 @@ export async function fetchCompleteTrainData(trainNumber, journeyDate, selectedT
       isLive: true,
       train_number: cleanTrainNo,
       train_name: liveData.trainName || realtime?.train_name || `Train ${cleanTrainNo}`,
-      origin_code: stations[0]?.station_code || '--',
-      origin_name: stations[0]?.station_name || 'Origin',
-      destination_code: stations[stations.length - 1]?.station_code || '--',
-      destination_name: stations[stations.length - 1]?.station_name || 'Destination',
+      origin_code: sourceMeta.code || stations[0]?.station_code || '--',
+      origin_name: sourceMeta.name || stations[0]?.station_name || 'Origin',
+      destination_code: destMeta.code || stations[stations.length - 1]?.station_code || '--',
+      destination_name: destMeta.name || stations[stations.length - 1]?.station_name || 'Destination',
       captured_at: liveData.updatedAt || new Date().toISOString(),
       journey_date: journeyDate,
       current_status: {
